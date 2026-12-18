@@ -32,6 +32,7 @@ import {
   decodeTextureToRGBA,
   encodeTga32,
   extractTextureInfo,
+  resolveEncodeFormat,
   TextureInfo,
 } from "@/lib/unity/plugins/textureCodec";
 import {
@@ -122,7 +123,7 @@ function ModalFrame({
   );
 }
 
-const SUPPORTED_ENCODE_FORMATS = [4, 3, 5, 14, 10, 12, 7, 13, 63, 1];
+const SUPPORTED_ENCODE_FORMATS = [4, 3, 5, 14, 10, 12, 7, 13, 63, 1, 34, 45, 47];
 
 export function TexturePluginModal({
   selection,
@@ -270,7 +271,7 @@ export function TexturePluginModal({
       if (!pixels || w <= 0 || h <= 0) {
         throw new Error("Upload a replacement image or ensure texture decoded cleanly first.");
       }
-      const targetFormat = SUPPORTED_ENCODE_FORMATS.includes(format) ? format : 4;
+      const targetFormat = resolveEncodeFormat(format);
       const outBytes = buildModifiedTextureBytes(
         texNode,
         {
@@ -491,7 +492,7 @@ export function TexturePluginModal({
                 Texture Format (Encode)
               </label>
               <select
-                value={SUPPORTED_ENCODE_FORMATS.includes(format) ? format : 4}
+                value={resolveEncodeFormat(format)}
                 onChange={(e) => setFormat(Number(e.target.value))}
                 className="w-full rounded-lg border border-[var(--line)] bg-[var(--card)] px-3 py-1.5 text-xs text-[var(--fg)] outline-none focus:border-emerald-500"
               >
@@ -1192,10 +1193,7 @@ export function SpritePluginModal({
 
   const exportPng = async () => {
     if (!sprite) return;
-    downloadBytes(
-      await encodePng(sprite.rgba, sprite.width, sprite.height),
-      `${sanitizeFilename(sprite.name)}-${item.pathIdStr}.png`
-    );
+    downloadBytes(await encodePng(sprite.rgba, sprite.width, sprite.height), `${sanitizeFilename(sprite.name)}-${item.pathIdStr}.png`);
   };
 
   return (
