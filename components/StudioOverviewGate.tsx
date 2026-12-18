@@ -22,7 +22,6 @@ import {
   X,
 } from "lucide-react";
 import { TopNav } from "./TopNav";
-import { ThreeAssetShowcase } from "./ThreeAssetShowcase";
 
 interface FeatureModule {
   id: string;
@@ -264,9 +263,6 @@ export function StudioOverviewGate({ announcement }: { announcement?: string }) 
             ))}
           </div>
         </section>
-
-        {/* Three.js Interactive 3D Viewport */}
-        <ThreeAssetShowcase />
 
         {/* Interactive Feature Explorer Grid */}
         <section className="grid gap-5 lg:grid-cols-12">
