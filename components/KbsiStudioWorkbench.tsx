@@ -80,6 +80,7 @@ import {
   wildcardMatch,
 } from "@/lib/unity/workspace";
 import { TopNav, NavUser } from "./TopNav";
+import { StudioOverviewGate } from "./StudioOverviewGate";
 import {
   AudioClipPluginModal,
   FontPluginModal,
@@ -871,26 +872,8 @@ export function KbsiStudioWorkbench({
     );
   }
 
-  if (requireLogin && !user) {
-    return (
-      <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
-        <TopNav user={user} active="studio" tpkReady={Boolean(tpk)} announcement={announcement} />
-        <main className="mx-auto max-w-lg px-6 py-24 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-500">
-            <Cpu className="h-7 w-7" />
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight">KBSI STUDIO MAX</h1>
-          <p className="mt-3 text-sm text-[var(--mut)]">
-            Members-only studio access is enabled by the administrator. Sign in to unlock the full Unity Asset Bundle &amp; Mod Studio.
-          </p>
-          <div className="mt-6 flex justify-center">
-            <a href="/login" className="btn-primary rounded-full px-6 py-2.5 text-sm">
-              Open Login Portal
-            </a>
-          </div>
-        </main>
-      </div>
-    );
+  if (!user) {
+    return <StudioOverviewGate announcement={announcement} />;
   }
 
   return (

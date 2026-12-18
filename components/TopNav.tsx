@@ -101,7 +101,7 @@ export function TopNav({
                   : "text-[var(--mut)] hover:bg-[var(--card-hover)] hover:text-[var(--fg)]"
               }`}
             >
-              Workbench
+              {user ? "Workbench" : "Overview"}
             </Link>
 
             {user && (
@@ -135,7 +135,7 @@ export function TopNav({
             <button
               onClick={toggleTheme}
               title={dark ? "Switch to White Mode" : "Switch to Black Mode"}
-              className="btn-surface flex h-8 items-center gap-1.5 rounded-full px-3 text-xs"
+              className="btn-surface flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs"
               aria-label="Toggle dark or light theme"
             >
               {dark ? (
@@ -169,10 +169,10 @@ export function TopNav({
             ) : (
               <Link
                 href="/login"
-                className="btn-primary flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs"
+                className="btn-primary flex h-9 items-center gap-1.5 rounded-full px-4 text-xs"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                <span>Login Portal</span>
+                <span>Sign In</span>
               </Link>
             )}
           </nav>

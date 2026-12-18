@@ -16,6 +16,8 @@ import {
   CheckCircle2,
   Sparkles,
   Search,
+  UserPlus,
+  CopyCheck,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { StudioSettings } from "@/lib/auth";
@@ -106,6 +108,81 @@ export function AdminPortalClient({
   const [newKeyEmail, setNewKeyEmail] = useState("");
   const [newKeyDays, setNewKeyDays] = useState(90);
   const [newKeyNotes, setNewKeyNotes] = useState("");
+
+  // Admin user provisioning form
+  const [newUserEmail, setNewUserEmail] = useState("");
+  const [newUserPassword, setNewUserPassword] = useState("");
+  const [newUserName, setNewUserName] = useState("");
+  const [newUserRole, setNewUserRole] = useState<"user" | "admin">("user");
+  const [newUserPlan, setNewUserPlan] = useState("Max");
+  const [provisioning, setProvisioning] = useState(false);
+  const [issuedCreds, setIssuedCreds] = useState<{
+    email: string;
+    password: string;
+    role: string;
+    plan: string;
+  } | null>(null);
+  const [copiedCreds, setCopiedCreds] = useState(false);
+
+  const generateUserPassword = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#";
+    const pw = Array.from({ length: 12 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+    setNewUserPassword(pw);
+  };
+
+  const provisionUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProvisioning(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: newUserEmail.trim(),
+          password: newUserPassword,
+          fullName: newUserName.trim(),
+          role: newUserRole,
+          plan: newUserPlan,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flash(data.error || "Failed to provision user.");
+        return;
+      }
+      if (data.profile) {
+        setProfiles((prev) => [data.profile, ...prev]);
+      }
+      setIssuedCreds({
+        email: newUserEmail.trim(),
+        password: newUserPassword,
+        role: newUserRole,
+        plan: newUserPlan,
+      });
+      setCopiedCreds(false);
+      setNewUserEmail("");
+      setNewUserPassword("");
+      setNewUserName("");
+      flash(`Provisioned account for ${data.profile?.email ?? "user"}`);
+    } catch {
+      flash("Network error while provisioning user.");
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  const deleteUser = async (id: string, email: string) => {
+    const res = await fetch(`/api/admin/users?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      flash(data.error || "Could not delete user.");
+      return;
+    }
+    setProfiles((prev) => prev.filter((p) => p.id !== id));
+    flash(`Removed user ${email}`);
+  };
 
   const flash = (text: string) => {
     setMsg(text);
@@ -345,7 +422,136 @@ export function AdminPortalClient({
 
       {/* Users */}
       {tab === "users" && (
-        <div className="space-y-4">
+        <div className="space-y-5">
+          <form
+            onSubmit={provisionUser}
+            className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-5 text-xs"
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <UserPlus className="h-4 w-4 text-emerald-500" />
+                  <span>Provision User Credentials</span>
+                </h2>
+                <p className="mt-0.5 text-[11px] text-[var(--mut)]">
+                  Self-signup is disabled. Create an email &amp; password here and share it with the user to unlock their studio access.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={generateUserPassword}
+                className="btn-surface cursor-pointer rounded-xl px-3 py-1.5 text-[11px]"
+              >
+                Generate Password
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+              <div className="lg:col-span-2">
+                <label className="mb-1 block text-[var(--mut)]">User Email</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="user@company.com"
+                  value={newUserEmail}
+                  onChange={(e) => setNewUserEmail(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[var(--mut)]">Initial Password</label>
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  placeholder="Min 6 chars"
+                  value={newUserPassword}
+                  onChange={(e) => setNewUserPassword(e.target.value)}
+                  className="font-mono-apple w-full rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[var(--mut)]">Full Name</label>
+                <input
+                  type="text"
+                  placeholder="Optional"
+                  value={newUserName}
+                  onChange={(e) => setNewUserName(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-3 py-2 outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[var(--mut)]">Role / Plan</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={newUserRole}
+                    onChange={(e) => setNewUserRole(e.target.value as "user" | "admin")}
+                    className="rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2"
+                  >
+                    <option value="user">user</option>
+                    <option value="admin">admin</option>
+                  </select>
+                  <select
+                    value={newUserPlan}
+                    onChange={(e) => setNewUserPlan(e.target.value)}
+                    className="rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] px-2 py-2"
+                  >
+                    <option value="Max">Max</option>
+                    <option value="Pro">Pro</option>
+                    <option value="Lifetime">Lifetime</option>
+                    <option value="Free">Free</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={provisioning}
+                  className="btn-primary flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>{provisioning ? "Creating…" : "Create User"}</span>
+                </button>
+              </div>
+            </div>
+
+            {issuedCreds && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+                <div className="space-y-0.5 text-[11px]">
+                  <div className="font-semibold text-emerald-400">
+                    Account Ready — Share these credentials with the user:
+                  </div>
+                  <div className="font-mono-apple text-[var(--fg)]">
+                    Email: <strong>{issuedCreds.email}</strong> · Password:{" "}
+                    <strong>{issuedCreds.password}</strong> ({issuedCreds.role} / {issuedCreds.plan})
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(
+                      `KBSI STUDIO MAX Login\nEmail: ${issuedCreds.email}\nPassword: ${issuedCreds.password}`
+                    );
+                    setCopiedCreds(true);
+                  }}
+                  className="btn-surface flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px]"
+                >
+                  {copiedCreds ? (
+                    <>
+                      <CopyCheck className="h-3.5 w-3.5 text-emerald-500" />
+                      Copied!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy Login
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </form>
+
           <div className="relative max-w-sm">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--mut)]" />
             <input
@@ -419,24 +625,35 @@ export function AdminPortalClient({
                       {new Date(p.created_at).toLocaleDateString()}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        disabled={p.id === currentAdminId}
-                        onClick={() => updateUser(p.id, { is_banned: !p.is_banned })}
-                        className="btn-surface inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] disabled:opacity-40"
-                      >
-                        {p.is_banned ? (
-                          <>
-                            <CheckCircle2 className="h-3 w-3 text-emerald-500" />
-                            Unban
-                          </>
-                        ) : (
-                          <>
-                            <Ban className="h-3 w-3 text-red-400" />
-                            Suspend
-                          </>
-                        )}
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={p.id === currentAdminId}
+                          onClick={() => updateUser(p.id, { is_banned: !p.is_banned })}
+                          className="btn-surface inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] disabled:opacity-40"
+                        >
+                          {p.is_banned ? (
+                            <>
+                              <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+                              Unban
+                            </>
+                          ) : (
+                            <>
+                              <Ban className="h-3 w-3 text-red-400" />
+                              Suspend
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={p.id === currentAdminId}
+                          onClick={() => deleteUser(p.id, p.email)}
+                          aria-label={`Delete ${p.email}`}
+                          className="btn-surface inline-flex cursor-pointer items-center rounded-lg px-2 py-1 text-red-400 hover:border-red-500/40 disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
