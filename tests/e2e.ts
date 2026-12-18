@@ -20,7 +20,11 @@ const ok = (c: boolean, m: string) => {
 
   const ent = b.entries.find((e) => e.isSerialized)!;
   const af = parseAssetsFile(ent.data, ent.name, tpk);
-  ok(af.metadata.assetInfos.length > 0, "assets parsed " + af.metadata.assetInfos.length);
+  ok(af.metadata.assetInfos.length === 4, "assets parsed " + af.metadata.assetInfos.length);
+  ok(
+    af.metadata.assetInfos.map((a) => `${a.pathId}:${a.classId}`).join(",") === "1:1,2:4,3:49,4:28",
+    "sample v15 object-info pathId & classId exact"
+  );
 
   for (const i of af.metadata.assetInfos) {
     try {

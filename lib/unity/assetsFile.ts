@@ -319,18 +319,19 @@ export function parseAssetsFile(
     if (version < 16) {
       classId = r.readUInt16();
       if (typeIdOrIndex < 0) classId = typeIdOrIndex;
-      if (version < 11) r.readUInt16(); // isDestroyed
-      if (version >= 11) {
-        const sti = r.readInt16();
-        scriptTypeIndex = sti < 0 ? 0xffff : sti;
-      }
-      if (version === 15) stripped = r.readUInt8();
     } else {
       const tt = typeTreeTypes[typeIdOrIndex];
       classId = tt ? tt.typeId : typeIdOrIndex;
       scriptTypeIndex = tt ? tt.scriptTypeIndex : 0xffff;
       if (tt && tt.isStrippedType) stripped = 1;
-      if (version === 16) stripped = r.readUInt8();
+    }
+    if (version < 11) r.readUInt16(); // isDestroyed
+    if (version >= 11 && version < 17) {
+      const sti = r.readInt16();
+      scriptTypeIndex = sti < 0 ? 0xffff : sti;
+    }
+    if (version === 15 || version === 16) {
+      stripped = r.readUInt8();
     }
 
     assetInfos.push({
@@ -1056,6 +1057,7 @@ export function writeAssetsFile(
     pathId: bigint;
     typeIdOrIndex: number;
     classId: number;
+    scriptTypeIndex: number;
     stripped: number;
     data: Uint8Array;
   }
@@ -1077,6 +1079,7 @@ export function writeAssetsFile(
             ? findOrCreateTypeIndex(rep.classId, rep.monoScriptIndex)
             : info.typeIdOrIndex,
         classId: rep.classId,
+        scriptTypeIndex: rep.monoScriptIndex,
         stripped: info.stripped,
         data: rep.data,
       });
@@ -1087,6 +1090,7 @@ export function writeAssetsFile(
         pathId: info.pathId,
         typeIdOrIndex: info.typeIdOrIndex,
         classId: info.classId,
+        scriptTypeIndex: info.scriptTypeIndex,
         stripped: info.stripped,
         data: raw,
       });
@@ -1103,6 +1107,7 @@ export function writeAssetsFile(
           ? findOrCreateTypeIndex(rep.classId, rep.monoScriptIndex)
           : rep.classId,
       classId: rep.classId,
+      scriptTypeIndex: rep.monoScriptIndex,
       stripped: 0,
       data: rep.data,
     });
@@ -1141,8 +1146,12 @@ export function writeAssetsFile(
 
     if (version < 16) {
       mw.writeUInt16(asset.classId < 0 ? 114 : asset.classId);
-      if (version === 15) mw.writeUInt8(asset.stripped);
     }
+    if (version < 11) mw.writeUInt16(0);
+    if (version >= 11 && version < 17) {
+      mw.writeInt16(asset.scriptTypeIndex === 0xffff ? -1 : asset.scriptTypeIndex);
+    }
+    if (version === 15 || version === 16) mw.writeUInt8(asset.stripped);
 
     const paddedSize = BigInt((asset.data.length + 7) & ~7);
     currentDataOffset += paddedSize;

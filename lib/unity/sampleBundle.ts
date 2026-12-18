@@ -130,7 +130,8 @@ function writeSampleAssetsFile(): Uint8Array {
     mw.writeUInt32(a.data.byteLength);
     mw.writeInt32(a.classId);
     mw.writeUInt16(a.classId);
-    mw.writeUInt8(0);
+    mw.writeInt16(-1); // scriptTypeIndex (required in format v11-16)
+    mw.writeUInt8(0); // stripped (v15)
     curOff += (a.data.byteLength + 7) & ~7;
   }
 
