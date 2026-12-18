@@ -280,141 +280,145 @@ function decodeDXT5(data: Uint8Array, w: number, h: number): Uint8Array {
 }
 
 const ETC1_MODIFIERS = [
-  [2, 8, -2, -8],
-  [5, 17, -5, -17],
-  [9, 29, -9, -29],
-  [13, 42, -13, -42],
-  [18, 60, -18, -60],
-  [24, 80, -24, -80],
-  [33, 106, -33, -106],
-  [47, 183, -47, -183],
+  [2, 8], [5, 17], [9, 29], [13, 42], [18, 60], [24, 80], [33, 106], [47, 183],
 ];
+const ETC2_DIST = [3, 6, 11, 16, 23, 32, 41, 64];
+const EAC_MODS = [
+  [-3, -6, -9, -15, 2, 5, 8, 14], [-3, -7, -10, -13, 2, 6, 9, 12],
+  [-2, -5, -8, -13, 1, 4, 7, 12], [-2, -4, -6, -13, 1, 3, 5, 12],
+  [-3, -6, -8, -12, 2, 5, 7, 11], [-3, -7, -9, -11, 2, 6, 8, 10],
+  [-4, -7, -8, -11, 3, 6, 7, 10], [-3, -5, -8, -11, 2, 4, 7, 10],
+  [-2, -6, -8, -10, 1, 5, 7, 9], [-2, -5, -8, -10, 1, 4, 7, 9],
+  [-2, -4, -8, -10, 1, 3, 7, 9], [-2, -5, -7, -10, 1, 4, 6, 9],
+  [-3, -4, -7, -10, 2, 3, 6, 9], [-1, -2, -3, -10, 0, 1, 2, 9],
+  [-4, -6, -8, -9, 3, 5, 7, 8], [-3, -5, -7, -9, 2, 4, 6, 8],
+];
+const x4 = (v: number) => (v << 4) | v;
+const x5 = (v: number) => (v << 3) | (v >> 2);
+const x6 = (v: number) => (v << 2) | (v >> 4);
+const x7 = (v: number) => (v << 1) | (v >> 6);
+const sx3 = (v: number) => (v >= 4 ? v - 8 : v);
+const cl = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
 
-function decodeETCBlock(
-  block: Uint8Array,
-  pos: number,
-  out: Uint8Array,
-  bx: number,
-  by: number,
-  w: number,
-  h: number,
-  hasAlpha: boolean
-): void {
-  let alphaBytes: Uint8Array | null = null;
-  let colorPos = pos;
-  if (hasAlpha) {
-    alphaBytes = block.subarray(pos, pos + 8);
-    colorPos = pos + 8;
-  }
+/** Full ETC1/ETC2 colour block (8 bytes) -> 16 RGB triplets, pixel index = y*4+x. punch = RGB8A1 mode. */
+function decodeEtc2Color(b: Uint8Array, o: number, rgb: Uint8Array, alpha: Uint8Array | null): void {
+  const b0 = b[o], b1 = b[o + 1], b2 = b[o + 2], b3 = b[o + 3];
+  const msb = (b[o + 4] << 8) | b[o + 5];
+  const lsb = (b[o + 6] << 8) | b[o + 7];
+  const diff = (b3 >> 1) & 1;
+  const flip = b3 & 1;
+  const idxOf = (x: number, y: number) => {
+    const k = x * 4 + y;
+    return (((msb >> k) & 1) << 1) | ((lsb >> k) & 1);
+  };
+  const put = (x: number, y: number, r: number, g: number, bl: number) => {
+    const i = (y * 4 + x) * 3;
+    rgb[i] = cl(r); rgb[i + 1] = cl(g); rgb[i + 2] = cl(bl);
+  };
+  const punch = alpha !== null;
+  if (alpha) alpha.fill(255);
 
-  const hi =
-    (block[colorPos] << 24) |
-    (block[colorPos + 1] << 16) |
-    (block[colorPos + 2] << 8) |
-    block[colorPos + 3];
-  const lo =
-    (block[colorPos + 4] << 24) |
-    (block[colorPos + 5] << 16) |
-    (block[colorPos + 6] << 8) |
-    block[colorPos + 7];
+  const R = b0 >> 3, G = b1 >> 3, B = b2 >> 3;
+  const r2 = R + sx3(b0 & 7), g2 = G + sx3(b1 & 7), bb2 = B + sx3(b2 & 7);
 
-  const diff = (hi & 0x02) !== 0;
-  const flip = (hi & 0x01) !== 0;
-  const t1 = (hi >>> 5) & 0x7;
-  const t2 = (hi >>> 2) & 0x7;
+  const paint = (pal: number[][]) => {
+    for (let y = 0; y < 4; y++)
+      for (let x = 0; x < 4; x++) {
+        const c = pal[idxOf(x, y)];
+        put(x, y, c[0], c[1], c[2]);
+      }
+  };
 
-  let r1: number, g1: number, b1: number;
-  let r2: number, g2: number, b2: number;
-
-  if (diff) {
-    const r5 = (hi >>> 27) & 0x1f;
-    const g5 = (hi >>> 19) & 0x1f;
-    const b5 = (hi >>> 11) & 0x1f;
-    let dr = (hi >>> 24) & 0x7;
-    let dg = (hi >>> 16) & 0x7;
-    let db = (hi >>> 8) & 0x7;
-    if (dr >= 4) dr -= 8;
-    if (dg >= 4) dg -= 8;
-    if (db >= 4) db -= 8;
-    r1 = (r5 << 3) | (r5 >>> 2);
-    g1 = (g5 << 3) | (g5 >>> 2);
-    b1 = (b5 << 3) | (b5 >>> 2);
-    const r2_5 = r5 + dr;
-    const g2_5 = g5 + dg;
-    const b2_5 = b5 + db;
-    r2 = (r2_5 << 3) | (r2_5 >>> 2);
-    g2 = (g2_5 << 3) | (g2_5 >>> 2);
-    b2 = (b2_5 << 3) | (b2_5 >>> 2);
+  if (diff && (r2 < 0 || r2 > 31)) {
+    // T mode
+    const r1 = ((b0 >> 1) & 0xc) | (b0 & 3), g1 = b1 >> 4, b1c = b1 & 15;
+    const rr2 = b2 >> 4, gg2 = b2 & 15, bb = b3 >> 4;
+    const dist = ETC2_DIST[(((b3 >> 2) & 3) << 1) | (b3 & 1)];
+    const c0 = [x4(r1), x4(g1), x4(b1c)], c1 = [x4(rr2), x4(gg2), x4(bb)];
+    paint([c0, [c1[0] + dist, c1[1] + dist, c1[2] + dist], c1, [c1[0] - dist, c1[1] - dist, c1[2] - dist]]);
+  } else if (diff && (g2 < 0 || g2 > 31)) {
+    // H mode
+    const r1 = (b0 >> 3) & 15, g1 = ((b0 & 7) << 1) | ((b1 >> 4) & 1);
+    const bl1 = (b1 & 8) | ((b1 & 3) << 1) | (b2 >> 7);
+    const rr2 = (b2 >> 3) & 15, gg2 = ((b2 & 7) << 1) | (b3 >> 7), bl2 = (b3 >> 3) & 15;
+    const v1 = (r1 << 8) | (g1 << 4) | bl1, v2 = (rr2 << 8) | (gg2 << 4) | bl2;
+    const dist = ETC2_DIST[(b3 & 4) | ((b3 & 1) << 1) | (v1 >= v2 ? 1 : 0)];
+    const c1 = [x4(r1), x4(g1), x4(bl1)], c2 = [x4(rr2), x4(gg2), x4(bl2)];
+    paint([
+      [c1[0] + dist, c1[1] + dist, c1[2] + dist], [c1[0] - dist, c1[1] - dist, c1[2] - dist],
+      [c2[0] + dist, c2[1] + dist, c2[2] + dist], [c2[0] - dist, c2[1] - dist, c2[2] - dist],
+    ]);
+  } else if (diff && (bb2 < 0 || bb2 > 31)) {
+    // Planar mode
+    const ro = x6((b0 >> 1) & 0x3f);
+    const go = x7(((b0 & 1) << 6) | ((b1 >> 1) & 0x3f));
+    const bo = x6(((b1 & 1) << 5) | (b2 & 0x18) | ((b2 & 3) << 1) | (b3 >> 7));
+    const rh = x6((((b3 >> 2) & 0x1f) << 1) | (b3 & 1));
+    const gh = x7(b[o + 4] >> 1);
+    const bh = x6(((b[o + 4] & 1) << 5) | (b[o + 5] >> 3));
+    const rv = x6(((b[o + 5] & 7) << 3) | (b[o + 6] >> 5));
+    const gv = x7(((b[o + 6] & 0x1f) << 2) | (b[o + 7] >> 6));
+    const bv = x6(b[o + 7] & 0x3f);
+    for (let y = 0; y < 4; y++)
+      for (let x = 0; x < 4; x++)
+        put(x, y,
+          (x * (rh - ro) + y * (rv - ro) + 4 * ro + 2) >> 2,
+          (x * (gh - go) + y * (gv - go) + 4 * go + 2) >> 2,
+          (x * (bh - bo) + y * (bv - bo) + 4 * bo + 2) >> 2);
   } else {
-    const r1_4 = (hi >>> 28) & 0xf;
-    const r2_4 = (hi >>> 24) & 0xf;
-    const g1_4 = (hi >>> 20) & 0xf;
-    const g2_4 = (hi >>> 16) & 0xf;
-    const b1_4 = (hi >>> 12) & 0xf;
-    const b2_4 = (hi >>> 8) & 0xf;
-    r1 = (r1_4 << 4) | r1_4;
-    r2 = (r2_4 << 4) | r2_4;
-    g1 = (g1_4 << 4) | g1_4;
-    g2 = (g2_4 << 4) | g2_4;
-    b1 = (b1_4 << 4) | b1_4;
-    b2 = (b2_4 << 4) | b2_4;
-  }
-
-  // Decode EAC alpha if ETC2_RGBA8
-  let alphas: number[] | null = null;
-  if (alphaBytes) {
-    const base = alphaBytes[0];
-    const mult = (alphaBytes[1] >>> 4) & 0xf;
-    const tbl = alphaBytes[1] & 0xf;
-    const EAC_MODS = [
-      [-3, -6, -9, -15, 2, 5, 8, 14],
-      [-3, -7, -10, -13, 2, 6, 9, 12],
-      [-2, -5, -8, -13, 1, 4, 7, 12],
-      [-2, -4, -6, -13, 1, 3, 5, 12],
-      [-3, -6, -8, -12, 2, 5, 7, 11],
-      [-3, -7, -9, -11, 2, 6, 8, 10],
-      [-4, -7, -8, -11, 3, 6, 7, 10],
-      [-3, -5, -8, -11, 2, 4, 7, 10],
-      [-2, -6, -8, -10, 1, 5, 7, 9],
-      [-2, -5, -8, -10, 1, 4, 7, 9],
-      [-2, -4, -8, -10, 1, 3, 7, 9],
-      [-2, -5, -7, -10, 1, 4, 6, 9],
-      [-3, -4, -7, -10, 2, 3, 6, 9],
-      [-1, -2, -3, -10, 0, 1, 2, 9],
-      [-4, -6, -8, -9, 3, 5, 7, 8],
-      [-3, -5, -7, -9, 2, 4, 6, 8],
-    ];
-    let bits48 = 0n;
-    for (let i = 2; i < 8; i++) {
-      bits48 = (bits48 << 8n) | BigInt(alphaBytes[i]);
+    // ETC1 individual / differential
+    let ra: number, ga: number, ba: number, rb: number, gb: number, bb_: number;
+    if (diff) {
+      ra = x5(R); ga = x5(G); ba = x5(B); rb = x5(r2); gb = x5(g2); bb_ = x5(bb2);
+    } else {
+      ra = x4(b0 >> 4); rb = x4(b0 & 15); ga = x4(b1 >> 4); gb = x4(b1 & 15); ba = x4(b2 >> 4); bb_ = x4(b2 & 15);
     }
-    alphas = new Array(16).fill(255);
-    for (let i = 0; i < 16; i++) {
-      const idx = Number((bits48 >> BigInt((15 - i) * 3)) & 0x7n);
-      const val = base + EAC_MODS[tbl][idx] * (mult === 0 ? 1 / 8 : mult);
-      alphas[i] = clampByte(val);
-    }
+    const t1 = ETC1_MODIFIERS[(b3 >> 5) & 7], t2 = ETC1_MODIFIERS[(b3 >> 2) & 7];
+    for (let y = 0; y < 4; y++)
+      for (let x = 0; x < 4; x++) {
+        const second = flip ? y >= 2 : x >= 2;
+        const t = second ? t2 : t1;
+        const i = idxOf(x, y);
+        const m = i === 0 ? t[0] : i === 1 ? t[1] : i === 2 ? -t[0] : -t[1];
+        put(x, y, (second ? rb : ra) + m, (second ? gb : ga) + m, (second ? bb_ : ba) + m);
+      }
   }
+  void punch;
+}
 
-  for (let px = 0; px < 4; px++) {
-    for (let py = 0; py < 4; py++) {
-      const ix = bx * 4 + px;
-      const iy = by * 4 + py;
-      if (ix >= w || iy >= h) continue;
-      const bitIdx = px * 4 + py;
-      const msb = (lo >>> (16 + bitIdx)) & 1;
-      const lsb = (lo >>> bitIdx) & 1;
-      const modIdx = (msb << 1) | lsb;
-      const useSecond = flip ? py >= 2 : px >= 2;
-      const mod = ETC1_MODIFIERS[useSecond ? t2 : t1][modIdx];
-      const br = useSecond ? r2 : r1;
-      const bg = useSecond ? g2 : g1;
-      const bb = useSecond ? b2 : b1;
-      const outIdx = (iy * w + ix) * 4;
-      out[outIdx] = clampByte(br + mod);
-      out[outIdx + 1] = clampByte(bg + mod);
-      out[outIdx + 2] = clampByte(bb + mod);
-      out[outIdx + 3] = alphas ? alphas[px * 4 + py] : 255;
+/** EAC single channel block (8 bytes) -> 16 values, index y*4+x. */
+function decodeEac(b: Uint8Array, o: number, out: Uint8Array): void {
+  const base = b[o], mult = b[o + 1] >> 4, tbl = EAC_MODS[b[o + 1] & 15];
+  let bits = 0n;
+  for (let i = 2; i < 8; i++) bits = (bits << 8n) | BigInt(b[o + i]);
+  for (let k = 0; k < 16; k++) { // k = x*4+y
+    const idx = Number((bits >> BigInt((15 - k) * 3)) & 7n);
+    const x = k >> 2, y = k & 3;
+    out[y * 4 + x] = cl(base + tbl[idx] * mult);
+  }
+}
+
+const etcRgb = new Uint8Array(48);
+const etcA = new Uint8Array(16);
+function decodeETCBlock(
+  block: Uint8Array, pos: number, out: Uint8Array,
+  bx: number, by: number, w: number, h: number, hasAlpha: boolean
+): void {
+  if (hasAlpha) {
+    decodeEac(block, pos, etcA);
+    decodeEtc2Color(block, pos + 8, etcRgb, null);
+  } else {
+    decodeEtc2Color(block, pos, etcRgb, null);
+  }
+  for (let y = 0; y < 4; y++) {
+    const iy = by * 4 + y;
+    if (iy >= h) break;
+    for (let x = 0; x < 4; x++) {
+      const ix = bx * 4 + x;
+      if (ix >= w) break;
+      const o = (iy * w + ix) * 4, i = (y * 4 + x);
+      out[o] = etcRgb[i * 3]; out[o + 1] = etcRgb[i * 3 + 1]; out[o + 2] = etcRgb[i * 3 + 2];
+      out[o + 3] = hasAlpha ? etcA[i] : 255;
     }
   }
 }
@@ -729,6 +733,157 @@ function encodeDXTBlockColors(
   return { c0, c1, mask: mask >>> 0 };
 }
 
+/** Crunched formats can't be re-crunched in the browser: map to the same-family uncompressed format. */
+export function resolveEncodeFormat(format: number): number {
+  const map: Record<number, number> = { 28: 10, 29: 12, 64: 45, 65: 47, 46: 47 };
+  return map[format] ?? format;
+}
+
+function blockPixels(rgba: Uint8Array, w: number, h: number, bx: number, by: number, px: Uint8Array): void {
+  for (let y = 0; y < 4; y++)
+    for (let x = 0; x < 4; x++) {
+      const sx = Math.min(w - 1, bx * 4 + x), sy = Math.min(h - 1, by * 4 + y);
+      const s = (sy * w + sx) * 4, d = (y * 4 + x) * 4;
+      px[d] = rgba[s]; px[d + 1] = rgba[s + 1]; px[d + 2] = rgba[s + 2]; px[d + 3] = rgba[s + 3];
+    }
+}
+
+/** ETC1-style (valid ETC2) colour block encoder: tries flip x {individual, differential}, best table per half. */
+function encodeEtcColorBlock(px: Uint8Array, out: Uint8Array, o: number): void {
+  let best = Infinity;
+  const bestBytes = new Uint8Array(8);
+  const tmp = new Uint8Array(8);
+  for (let flip = 0; flip < 2; flip++) {
+    const halfOf = (x: number, y: number) => (flip ? (y >= 2 ? 1 : 0) : x >= 2 ? 1 : 0);
+    const avg = [[0, 0, 0], [0, 0, 0]];
+    for (let y = 0; y < 4; y++)
+      for (let x = 0; x < 4; x++) {
+        const h = halfOf(x, y), i = (y * 4 + x) * 4;
+        avg[h][0] += px[i]; avg[h][1] += px[i + 1]; avg[h][2] += px[i + 2];
+      }
+    for (const a of avg) { a[0] /= 8; a[1] /= 8; a[2] /= 8; }
+    for (let diff = 0; diff < 2; diff++) {
+      const q: number[][] = [[], []];
+      const cols: number[][] = [[], []];
+      if (diff) {
+        for (let c = 0; c < 3; c++) {
+          const qa = Math.max(0, Math.min(31, Math.round((avg[0][c] * 31) / 255)));
+          let qb = Math.max(0, Math.min(31, Math.round((avg[1][c] * 31) / 255)));
+          qb = Math.max(qa - 4, Math.min(qa + 3, qb));
+          q[0][c] = qa; q[1][c] = qb;
+          cols[0][c] = x5(qa); cols[1][c] = x5(qb);
+        }
+      } else {
+        for (let h = 0; h < 2; h++)
+          for (let c = 0; c < 3; c++) {
+            const v = Math.max(0, Math.min(15, Math.round(avg[h][c] / 17)));
+            q[h][c] = v; cols[h][c] = x4(v);
+          }
+      }
+      let total = 0;
+      const tbl = [0, 0];
+      const idx = new Uint8Array(16);
+      for (let h = 0; h < 2; h++) {
+        let hb = Infinity, ht = 0;
+        const hi = new Uint8Array(16);
+        for (let t = 0; t < 8; t++) {
+          const mods = [ETC1_MODIFIERS[t][0], ETC1_MODIFIERS[t][1], -ETC1_MODIFIERS[t][0], -ETC1_MODIFIERS[t][1]];
+          let err = 0;
+          const ti = new Uint8Array(16);
+          for (let y = 0; y < 4; y++)
+            for (let x = 0; x < 4; x++) {
+              if (halfOf(x, y) !== h) continue;
+              const i = (y * 4 + x) * 4;
+              let pb = Infinity, pi = 0;
+              for (let m = 0; m < 4; m++) {
+                const dr = cl(cols[h][0] + mods[m]) - px[i], dg = cl(cols[h][1] + mods[m]) - px[i + 1], db = cl(cols[h][2] + mods[m]) - px[i + 2];
+                const e = dr * dr + dg * dg + db * db;
+                if (e < pb) { pb = e; pi = m; }
+              }
+              err += pb; ti[y * 4 + x] = pi;
+            }
+          if (err < hb) { hb = err; ht = t; hi.set(ti); }
+        }
+        total += hb; tbl[h] = ht;
+        for (let k = 0; k < 16; k++) if (halfOf(k & 3, k >> 2) === h) idx[k] = hi[k];
+      }
+      if (total >= best) continue;
+      best = total;
+      if (diff) {
+        tmp[0] = (q[0][0] << 3) | ((q[1][0] - q[0][0]) & 7);
+        tmp[1] = (q[0][1] << 3) | ((q[1][1] - q[0][1]) & 7);
+        tmp[2] = (q[0][2] << 3) | ((q[1][2] - q[0][2]) & 7);
+      } else {
+        tmp[0] = (q[0][0] << 4) | q[1][0]; tmp[1] = (q[0][1] << 4) | q[1][1]; tmp[2] = (q[0][2] << 4) | q[1][2];
+      }
+      tmp[3] = (tbl[0] << 5) | (tbl[1] << 2) | (diff << 1) | flip;
+      let msb = 0, lsb = 0;
+      for (let y = 0; y < 4; y++)
+        for (let x = 0; x < 4; x++) {
+          const k = x * 4 + y, v = idx[y * 4 + x];
+          msb |= (v >> 1) << k; lsb |= (v & 1) << k;
+        }
+      tmp[4] = msb >> 8; tmp[5] = msb & 255; tmp[6] = lsb >> 8; tmp[7] = lsb & 255;
+      bestBytes.set(tmp);
+    }
+  }
+  out.set(bestBytes, o);
+}
+
+function encodeEacBlock(px: Uint8Array, ch: number, out: Uint8Array, o: number): void {
+  let mn = 255, mx = 0;
+  for (let i = 0; i < 16; i++) { const v = px[i * 4 + ch]; if (v < mn) mn = v; if (v > mx) mx = v; }
+  let best = Infinity, bt = 0, bm = 1, bb = mn;
+  const bi = new Uint8Array(16);
+  const ti = new Uint8Array(16);
+  const mid = Math.round((mn + mx) / 2);
+  for (let t = 0; t < 16; t++) {
+    const tb = EAC_MODS[t];
+    const range = tb[7] - tb[0];
+    const m0 = Math.max(1, Math.round((mx - mn) / range));
+    for (const m of [m0, m0 + 1]) {
+      if (m > 15) continue;
+      for (const base of [mid, mn + Math.round((mx - mn) / 2) - 1, mid + 1]) {
+        let err = 0;
+        for (let i = 0; i < 16; i++) {
+          const v = px[i * 4 + ch];
+          let pb = Infinity, pi = 0;
+          for (let k = 0; k < 8; k++) {
+            const d = cl(base + tb[k] * m) - v;
+            if (d * d < pb) { pb = d * d; pi = k; }
+          }
+          err += pb; ti[i] = pi;
+          if (err >= best) break;
+        }
+        if (err < best) { best = err; bt = t; bm = m; bb = base; bi.set(ti); }
+      }
+    }
+    if (best === 0) break;
+  }
+  out[o] = Math.max(0, Math.min(255, bb));
+  out[o + 1] = (bm << 4) | bt;
+  let bits = 0n;
+  for (let k = 0; k < 16; k++) { // k = x*4+y
+    const x = k >> 2, y = k & 3;
+    bits = (bits << 3n) | BigInt(bi[y * 4 + x]);
+  }
+  for (let i = 0; i < 6; i++) out[o + 2 + i] = Number((bits >> BigInt((5 - i) * 8)) & 255n);
+}
+
+function encodeEtc(rgba: Uint8Array, w: number, h: number, withAlpha: boolean): Uint8Array {
+  const bw = Math.ceil(w / 4), bh = Math.ceil(h / 4), bs = withAlpha ? 16 : 8;
+  const out = new Uint8Array(bw * bh * bs);
+  const px = new Uint8Array(64);
+  let o = 0;
+  for (let by = 0; by < bh; by++)
+    for (let bx = 0; bx < bw; bx++) {
+      blockPixels(rgba, w, h, bx, by, px);
+      if (withAlpha) { encodeEacBlock(px, 3, out, o); o += 8; }
+      encodeEtcColorBlock(px, out, o); o += 8;
+    }
+  return out;
+}
+
 export function encodeRGBAToTextureFormat(
   topDownRgba: Uint8Array,
   w: number,
@@ -738,7 +893,9 @@ export function encodeRGBAToTextureFormat(
   const rgba = flipVertical(topDownRgba, w, h);
   const total = w * h;
 
-  switch (format) {
+  switch (resolveEncodeFormat(format)) {
+    case 34: case 45: return encodeEtc(rgba, w, h, false);
+    case 47: return encodeEtc(rgba, w, h, true);
     case 4: // RGBA32
       return rgba;
     case 5: {
