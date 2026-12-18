@@ -84,6 +84,10 @@ import { StudioOverviewGate } from "./StudioOverviewGate";
 import {
   AudioClipPluginModal,
   FontPluginModal,
+  MaterialPluginModal,
+  MeshPluginModal,
+  ShaderPluginModal,
+  SpritePluginModal,
   TextAssetPluginModal,
   TexturePluginModal,
 } from "./PluginModals";
@@ -104,6 +108,9 @@ type SortKey = "name" | "container" | "type" | "fileIndex" | "pathId" | "size" |
 function AssetIcon({ classId }: { classId: number }) {
   if (classId === 28 || classId === 213)
     return <ImageIcon className="h-3.5 w-3.5 text-emerald-500" />;
+  if (classId === 43) return <Box className="h-3.5 w-3.5 text-emerald-400" />;
+  if (classId === 21 || classId === 48)
+    return <Sparkles className="h-3.5 w-3.5 text-pink-400" />;
   if (classId === 49) return <FileText className="h-3.5 w-3.5 text-sky-400" />;
   if (classId === 83) return <Music className="h-3.5 w-3.5 text-amber-400" />;
   if (classId === 128) return <TypeIcon className="h-3.5 w-3.5 text-purple-400" />;
@@ -175,6 +182,10 @@ export function KbsiStudioWorkbench({
     | { type: "pluginText"; item: AssetRowItem }
     | { type: "pluginAudio"; item: AssetRowItem }
     | { type: "pluginFont"; item: AssetRowItem }
+    | { type: "pluginMesh"; item: AssetRowItem }
+    | { type: "pluginSprite"; item: AssetRowItem }
+    | { type: "pluginMaterial"; item: AssetRowItem }
+    | { type: "pluginShader"; item: AssetRowItem }
     | { type: "cloudSave" }
   >(null);
 
@@ -813,8 +824,24 @@ export function KbsiStudioWorkbench({
         setModal({ type: "pluginFont", item: it });
         return;
       }
+      if (it.classId === 43) {
+        setModal({ type: "pluginMesh", item: it });
+        return;
+      }
+      if (it.classId === 213) {
+        setModal({ type: "pluginSprite", item: it });
+        return;
+      }
+      if (it.classId === 21) {
+        setModal({ type: "pluginMaterial", item: it });
+        return;
+      }
+      if (it.classId === 48) {
+        setModal({ type: "pluginShader", item: it });
+        return;
+      }
     }
-    notify("Plugins support Texture2D (single/batch), TextAsset, AudioClip, and Font.", "err");
+    notify("Plugins support Texture2D, Mesh (.obj), Sprite, Material, Shader, AudioClip, TextAsset, and Font.", "err");
   };
 
   const handleSaveCloudSnapshot = async (e: React.FormEvent) => {
@@ -1681,7 +1708,7 @@ export function KbsiStudioWorkbench({
                   className="btn-primary flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs"
                 >
                   <Puzzle className="h-4 w-4" />
-                  Plugins (Texture / Audio / Text / Font)
+                  Plugins (Texture / Mesh / Sprite / Audio / Font)
                 </button>
 
                 <button
@@ -1885,6 +1912,46 @@ export function KbsiStudioWorkbench({
           files={assetsFiles}
           tpk={tpk}
           onReplaceAsset={applyAssetReplacement}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal?.type === "pluginMesh" && (
+        <MeshPluginModal
+          item={modal.item}
+          files={assetsFiles}
+          bundleEntries={bundle?.entries}
+          externalRes={externalRes}
+          tpk={tpk}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal?.type === "pluginSprite" && (
+        <SpritePluginModal
+          item={modal.item}
+          files={assetsFiles}
+          bundleEntries={bundle?.entries}
+          externalRes={externalRes}
+          tpk={tpk}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal?.type === "pluginMaterial" && (
+        <MaterialPluginModal
+          item={modal.item}
+          files={assetsFiles}
+          tpk={tpk}
+          onClose={() => setModal(null)}
+        />
+      )}
+
+      {modal?.type === "pluginShader" && (
+        <ShaderPluginModal
+          item={modal.item}
+          files={assetsFiles}
+          tpk={tpk}
           onClose={() => setModal(null)}
         />
       )}

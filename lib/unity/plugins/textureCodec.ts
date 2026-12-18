@@ -109,6 +109,97 @@ function decodeDXT1(data: Uint8Array, w: number, h: number): Uint8Array {
   return out;
 }
 
+function decodeBC3AlphaChannel(data: Uint8Array, pos: number): Uint8Array {
+  const a0 = data[pos];
+  const a1 = data[pos + 1];
+  const palette = new Uint8Array(8);
+  palette[0] = a0;
+  palette[1] = a1;
+  if (a0 > a1) {
+    for (let k = 1; k <= 6; k++) palette[k + 1] = (((7 - k) * a0 + k * a1) / 7) | 0;
+  } else {
+    for (let k = 1; k <= 4; k++) palette[k + 1] = (((5 - k) * a0 + k * a1) / 5) | 0;
+    palette[6] = 0;
+    palette[7] = 255;
+  }
+  const bits =
+    BigInt(data[pos + 2]) |
+    (BigInt(data[pos + 3]) << 8n) |
+    (BigInt(data[pos + 4]) << 16n) |
+    (BigInt(data[pos + 5]) << 24n) |
+    (BigInt(data[pos + 6]) << 32n) |
+    (BigInt(data[pos + 7]) << 40n);
+  const out = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) {
+    out[i] = palette[Number((bits >> BigInt(i * 3)) & 7n)];
+  }
+  return out;
+}
+
+function decodeBC4(data: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4);
+  const bx = Math.ceil(w / 4);
+  const by = Math.ceil(h / 4);
+  let pos = 0;
+  for (let y = 0; y < by; y++) {
+    for (let x = 0; x < bx; x++) {
+      if (pos + 8 > data.length) break;
+      const red = decodeBC3AlphaChannel(data, pos);
+      pos += 8;
+      for (let py = 0; py < 4; py++) {
+        for (let px = 0; px < 4; px++) {
+          const ix = x * 4 + px;
+          const iy = y * 4 + py;
+          if (ix < w && iy < h) {
+            const v = red[py * 4 + px];
+            const idx = (iy * w + ix) * 4;
+            out[idx] = v;
+            out[idx + 1] = v;
+            out[idx + 2] = v;
+            out[idx + 3] = 255;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function decodeBC5(data: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4);
+  const bx = Math.ceil(w / 4);
+  const by = Math.ceil(h / 4);
+  let pos = 0;
+  for (let y = 0; y < by; y++) {
+    for (let x = 0; x < bx; x++) {
+      if (pos + 16 > data.length) break;
+      const chR = decodeBC3AlphaChannel(data, pos);
+      const chG = decodeBC3AlphaChannel(data, pos + 8);
+      pos += 16;
+      for (let py = 0; py < 4; py++) {
+        for (let px = 0; px < 4; px++) {
+          const ix = x * 4 + px;
+          const iy = y * 4 + py;
+          if (ix < w && iy < h) {
+            const r = chR[py * 4 + px];
+            const g = chG[py * 4 + px];
+            // Reconstruct tangent-space Z for Unity BC5 normal maps preview
+            const nx = (r / 255) * 2 - 1;
+            const ny = (g / 255) * 2 - 1;
+            const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+            const idx = (iy * w + ix) * 4;
+            out[idx] = r;
+            out[idx + 1] = g;
+            out[idx + 2] = clampByte((nz * 0.5 + 0.5) * 255);
+            out[idx + 3] = 255;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
 function decodeDXT5(data: Uint8Array, w: number, h: number): Uint8Array {
   const out = new Uint8Array(w * h * 4);
   const bx = Math.ceil(w / 4);
@@ -428,11 +519,98 @@ export function decodeTextureToRGBA(
       }
       break;
     }
+    case 9: // R16
+      for (let i = 0; i < total; i++) {
+        const v = (raw[i * 2] | (raw[i * 2 + 1] << 8)) >>> 8;
+        rgba[i * 4] = v;
+        rgba[i * 4 + 1] = v;
+        rgba[i * 4 + 2] = v;
+        rgba[i * 4 + 3] = 255;
+      }
+      break;
+    case 62: // RG16
+      for (let i = 0; i < total; i++) {
+        rgba[i * 4] = raw[i * 2];
+        rgba[i * 4 + 1] = raw[i * 2 + 1];
+        rgba[i * 4 + 2] = 0;
+        rgba[i * 4 + 3] = 255;
+      }
+      break;
+    case 15: // RHalf
+      for (let i = 0; i < total; i++) {
+        const v = clampByte(halfToFloat(raw[i * 2] | (raw[i * 2 + 1] << 8)) * 255);
+        rgba[i * 4] = v;
+        rgba[i * 4 + 1] = v;
+        rgba[i * 4 + 2] = v;
+        rgba[i * 4 + 3] = 255;
+      }
+      break;
+    case 16: // RGHalf
+      for (let i = 0; i < total; i++) {
+        rgba[i * 4] = clampByte(halfToFloat(raw[i * 4] | (raw[i * 4 + 1] << 8)) * 255);
+        rgba[i * 4 + 1] = clampByte(halfToFloat(raw[i * 4 + 2] | (raw[i * 4 + 3] << 8)) * 255);
+        rgba[i * 4 + 2] = 0;
+        rgba[i * 4 + 3] = 255;
+      }
+      break;
+    case 18: {
+      // RFloat
+      const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+      for (let i = 0; i < total; i++) {
+        const v = clampByte(dv.getFloat32(i * 4, true) * 255);
+        rgba[i * 4] = v;
+        rgba[i * 4 + 1] = v;
+        rgba[i * 4 + 2] = v;
+        rgba[i * 4 + 3] = 255;
+      }
+      break;
+    }
+    case 19: {
+      // RGFloat
+      const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+      for (let i = 0; i < total; i++) {
+        rgba[i * 4] = clampByte(dv.getFloat32(i * 8, true) * 255);
+        rgba[i * 4 + 1] = clampByte(dv.getFloat32(i * 8 + 4, true) * 255);
+        rgba[i * 4 + 2] = 0;
+        rgba[i * 4 + 3] = 255;
+      }
+      break;
+    }
+    case 72: // RG32
+      for (let i = 0; i < total; i++) {
+        rgba[i * 4] = raw[i * 4 + 1];
+        rgba[i * 4 + 1] = raw[i * 4 + 3];
+        rgba[i * 4 + 2] = 0;
+        rgba[i * 4 + 3] = 255;
+      }
+      break;
+    case 73: // RGB48
+      for (let i = 0; i < total; i++) {
+        rgba[i * 4] = raw[i * 6 + 1];
+        rgba[i * 4 + 1] = raw[i * 6 + 3];
+        rgba[i * 4 + 2] = raw[i * 6 + 5];
+        rgba[i * 4 + 3] = 255;
+      }
+      break;
+    case 74: // RGBA64
+      for (let i = 0; i < total; i++) {
+        rgba[i * 4] = raw[i * 8 + 1];
+        rgba[i * 4 + 1] = raw[i * 8 + 3];
+        rgba[i * 4 + 2] = raw[i * 8 + 5];
+        rgba[i * 4 + 3] = raw[i * 8 + 7];
+      }
+      break;
     case 10: // DXT1
       rgba = decodeDXT1(raw, w, h);
       break;
     case 12: // DXT5
       rgba = decodeDXT5(raw, w, h);
+      break;
+    case 26: // BC4
+      rgba = decodeBC4(raw, w, h);
+      break;
+    case 27: // BC5
+      rgba = decodeBC5(raw, w, h);
       break;
     case 34: // ETC_RGB4
     case 45: {

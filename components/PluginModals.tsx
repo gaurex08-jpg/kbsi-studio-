@@ -2,16 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  Box,
   Download,
   Upload,
   Image as ImageIcon,
   FileText,
   Music,
+  Palette,
+  Sparkles,
   Type as TypeIcon,
   X,
   Check,
   AlertCircle,
 } from "lucide-react";
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   AssetsFile,
   AssetValueNode,
@@ -38,6 +43,19 @@ import {
   extractFontAsset,
   extractTextAsset,
 } from "@/lib/unity/plugins/textAndFontPlugin";
+import {
+  buildWavefrontObj,
+  extractMeshFromAsset,
+  ParsedMeshData,
+} from "@/lib/unity/plugins/meshPlugin";
+import {
+  ExtractedSprite,
+  extractMaterialInfo,
+  extractShaderInfo,
+  extractSpriteFromAsset,
+  MaterialInfo,
+  ShaderInfo,
+} from "@/lib/unity/plugins/spriteAndMaterialPlugin";
 import {
   AssetRowItem,
   downloadBlob,
@@ -979,6 +997,445 @@ export function FontPluginModal({
           </label>
         </div>
       </div>
+    </ModalFrame>
+  );
+}
+
+/* ============================================================================
+ *  5. MESH 3D STUDIO & OBJ EXPORTER (ClassID 43)
+ * ========================================================================== */
+export function MeshPluginModal({
+  item,
+  files,
+  bundleEntries,
+  externalRes,
+  tpk,
+  onClose,
+}: {
+  item: AssetRowItem;
+  files: AssetsFile[];
+  bundleEntries?: BundleEntry[];
+  externalRes?: Map<string, Uint8Array>;
+  tpk: TpkDatabase | null;
+  onClose: () => void;
+}) {
+  const [mesh, setMesh] = useState<ParsedMeshData | null>(null);
+  const [wireframe, setWireframe] = useState(false);
+  const [err, setErr] = useState("");
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const matRef = useRef<THREE.MeshStandardMaterial | null>(null);
+
+  useEffect(() => {
+    try {
+      const af = files[item.fileIndex];
+      const parsed = extractMeshFromAsset(af, item.pathId, tpk, bundleEntries, externalRes);
+      if (!parsed || parsed.vertexCount === 0) {
+        setErr("Mesh has 0 vertices or external .resS stream was not loaded.");
+        return;
+      }
+      setMesh(parsed);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to decode Unity Mesh.");
+    }
+  }, [item, files, tpk, bundleEntries, externalRes]);
+
+  useEffect(() => {
+    if (matRef.current) matRef.current.wireframe = wireframe;
+  }, [wireframe]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !mesh) return;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const w = Math.max(container.clientWidth, 320);
+    const h = Math.max(container.clientHeight, 320);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h, false);
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(42, w / h, 0.01, 2000);
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    if (mesh.normals) geom.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
+    if (mesh.uv0) geom.setAttribute("uv", new THREE.BufferAttribute(mesh.uv0, 2));
+    if (mesh.indices.length > 0) geom.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    if (!mesh.normals) geom.computeVertexNormals();
+    geom.computeBoundingSphere();
+
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x10b981,
+      roughness: 0.38,
+      metalness: 0.25,
+      wireframe,
+      side: THREE.DoubleSide,
+    });
+    matRef.current = mat;
+
+    const model = new THREE.Mesh(geom, mat);
+    scene.add(model);
+
+    const radius = Math.max(geom.boundingSphere?.radius ?? 1, 0.1);
+    const center = geom.boundingSphere?.center ?? new THREE.Vector3();
+    camera.position.set(center.x + radius * 1.9, center.y + radius * 1.1, center.z + radius * 1.9);
+
+    scene.add(new THREE.HemisphereLight(0xd1fae5, 0x0b0f0d, 1.0));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.8);
+    dir.position.set(radius * 3, radius * 4, radius * 2);
+    scene.add(dir);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(center);
+    controls.enableDamping = true;
+    controls.update();
+
+    const timer = new THREE.Timer();
+    timer.connect(document);
+
+    renderer.setAnimationLoop(() => {
+      timer.update();
+      controls.update(Math.min(timer.getDelta(), 0.1));
+      renderer.render(scene, camera);
+    });
+
+    return () => {
+      renderer.setAnimationLoop(null);
+      timer.dispose();
+      controls.dispose();
+      geom.dispose();
+      mat.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+      matRef.current = null;
+    };
+  }, [mesh]);
+
+  const exportObj = () => {
+    if (!mesh) return;
+    const objText = buildWavefrontObj(mesh);
+    downloadBlob(
+      new Blob([objText], { type: "text/plain" }),
+      `${sanitizeFilename(mesh.name)}-${item.pathIdStr}.obj`
+    );
+  };
+
+  return (
+    <ModalFrame
+      title={`Mesh 3D Studio — ${item.name}`}
+      subtitle={
+        mesh
+          ? `${mesh.vertexCount.toLocaleString()} vertices · ${Math.floor(mesh.indices.length / 3).toLocaleString()} tris · ${mesh.subMeshes.length} submesh(es)`
+          : "Decoding VertexData & IndexBuffer…"
+      }
+      icon={<Box className="h-4 w-4" />}
+      onClose={onClose}
+      maxWidth="max-w-4xl"
+    >
+      <div className="space-y-4">
+        <div
+          ref={containerRef}
+          className="h-[340px] w-full overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)]"
+        />
+        {err && (
+          <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-400">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{err}</span>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setWireframe((v) => !v)}
+            className="btn-surface rounded-xl px-4 py-2 text-xs"
+          >
+            {wireframe ? "Solid Shading" : "Wireframe Mode"}
+          </button>
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="btn-surface rounded-xl px-4 py-2 text-xs">
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={!mesh}
+              onClick={exportObj}
+              className="btn-primary flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export .obj
+            </button>
+          </div>
+        </div>
+      </div>
+    </ModalFrame>
+  );
+}
+
+/* ============================================================================
+ *  6. SPRITE SLICER PLUGIN (ClassID 213)
+ * ========================================================================== */
+export function SpritePluginModal({
+  item,
+  files,
+  bundleEntries,
+  externalRes,
+  tpk,
+  onClose,
+}: {
+  item: AssetRowItem;
+  files: AssetsFile[];
+  bundleEntries?: BundleEntry[];
+  externalRes?: Map<string, Uint8Array>;
+  tpk: TpkDatabase | null;
+  onClose: () => void;
+}) {
+  const [sprite, setSprite] = useState<ExtractedSprite | null>(null);
+  const [err, setErr] = useState("");
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    try {
+      const sp = extractSpriteFromAsset(
+        files[item.fileIndex],
+        files,
+        item.pathId,
+        tpk,
+        bundleEntries,
+        externalRes
+      );
+      if (!sp) {
+        setErr("Could not resolve source Texture2D or decode sprite slice.");
+        return;
+      }
+      setSprite(sp);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to extract Sprite.");
+    }
+  }, [item, files, tpk, bundleEntries, externalRes]);
+
+  useEffect(() => {
+    if (!sprite || !canvasRef.current) return;
+    const c = canvasRef.current;
+    c.width = sprite.width;
+    c.height = sprite.height;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    const img = ctx.createImageData(sprite.width, sprite.height);
+    img.data.set(sprite.rgba);
+    ctx.putImageData(img, 0, 0);
+  }, [sprite]);
+
+  const exportPng = () => {
+    if (!canvasRef.current || !sprite) return;
+    canvasRef.current.toBlob((blob) => {
+      if (blob) downloadBlob(blob, `${sanitizeFilename(sprite.name)}-${item.pathIdStr}.png`);
+    }, "image/png");
+  };
+
+  return (
+    <ModalFrame
+      title={`Sprite Slicer — ${item.name}`}
+      subtitle={
+        sprite
+          ? `${sprite.width}×${sprite.height} px · Source: ${sprite.sourceTextureName} (PathID ${sprite.sourcePathId})`
+          : "Resolving sprite sheet region…"
+      }
+      icon={<ImageIcon className="h-4 w-4" />}
+      onClose={onClose}
+      maxWidth="max-w-2xl"
+    >
+      <div className="space-y-4">
+        <div className="checker-bg flex min-h-56 items-center justify-center overflow-auto rounded-xl border border-[var(--line)] p-4">
+          <canvas ref={canvasRef} className="max-h-72 max-w-full rounded shadow" />
+        </div>
+        {err && <p className="text-xs text-amber-400">{err}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn-surface rounded-xl px-4 py-2 text-xs">
+            Close
+          </button>
+          <button
+            type="button"
+            disabled={!sprite}
+            onClick={exportPng}
+            className="btn-primary flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export Sprite PNG
+          </button>
+        </div>
+      </div>
+    </ModalFrame>
+  );
+}
+
+/* ============================================================================
+ *  7. MATERIAL & SHADER INSPECTORS (ClassID 21 & 48)
+ * ========================================================================== */
+export function MaterialPluginModal({
+  item,
+  files,
+  tpk,
+  onClose,
+}: {
+  item: AssetRowItem;
+  files: AssetsFile[];
+  tpk: TpkDatabase | null;
+  onClose: () => void;
+}) {
+  const [mat, setMat] = useState<MaterialInfo | null>(null);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    try {
+      const af = files[item.fileIndex];
+      const info = af.metadata.assetInfos.find((a) => a.pathId === item.pathId);
+      const tpl = info ? getTemplateForAsset(af, info, tpk) : null;
+      if (!info || !tpl) throw new Error("Material TypeTree template unavailable.");
+      const tree = readAssetValueTree(af, info, tpl);
+      setMat(extractMaterialInfo(tree));
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to parse Material.");
+    }
+  }, [item, files, tpk]);
+
+  return (
+    <ModalFrame
+      title={`Material Inspector — ${item.name}`}
+      subtitle={mat ? `Shader PathID ${mat.shaderPathId} · RenderQueue ${mat.customRenderQueue}` : "Reading properties…"}
+      icon={<Palette className="h-4 w-4" />}
+      onClose={onClose}
+      maxWidth="max-w-3xl"
+    >
+      {err && <p className="text-xs text-amber-400">{err}</p>}
+      {mat && (
+        <div className="space-y-4 text-xs">
+          {mat.colors.length > 0 && (
+            <div>
+              <div className="mb-2 font-semibold text-[var(--mut)]">Colors</div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {mat.colors.map((c) => {
+                  const css = `rgba(${Math.round(c.rgba[0] * 255)}, ${Math.round(c.rgba[1] * 255)}, ${Math.round(c.rgba[2] * 255)}, ${c.rgba[3].toFixed(2)})`;
+                  return (
+                    <div key={c.name} className="flex items-center gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] p-2.5">
+                      <span className="h-6 w-6 shrink-0 rounded-lg border border-white/20" style={{ backgroundColor: css }} />
+                      <div>
+                        <div className="font-mono-apple font-semibold">{c.name}</div>
+                        <div className="text-[10px] text-[var(--mut)]">{css}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {mat.texEnvs.length > 0 && (
+            <div>
+              <div className="mb-2 font-semibold text-[var(--mut)]">Texture Slots</div>
+              <div className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)]">
+                {mat.texEnvs.map((t) => (
+                  <div key={t.name} className="flex items-center justify-between px-3 py-2 font-mono-apple">
+                    <span>{t.name}</span>
+                    <span className="text-[var(--mut)]">
+                      File {t.fileId} / PathID {t.pathId}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {mat.floats.length > 0 && (
+            <div>
+              <div className="mb-2 font-semibold text-[var(--mut)]">Float Parameters</div>
+              <div className="grid gap-1.5 sm:grid-cols-3">
+                {mat.floats.map((f) => (
+                  <div key={f.name} className="flex justify-between rounded-lg border border-[var(--line)] bg-[var(--bg-elevated)] px-2.5 py-1.5 font-mono-apple">
+                    <span className="truncate">{f.name}</span>
+                    <span className="text-emerald-500">{Number(f.value.toFixed(4))}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <button type="button" onClick={onClose} className="btn-primary rounded-xl px-4 py-2 text-xs">
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </ModalFrame>
+  );
+}
+
+export function ShaderPluginModal({
+  item,
+  files,
+  tpk,
+  onClose,
+}: {
+  item: AssetRowItem;
+  files: AssetsFile[];
+  tpk: TpkDatabase | null;
+  onClose: () => void;
+}) {
+  const [shader, setShader] = useState<ShaderInfo | null>(null);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    try {
+      const af = files[item.fileIndex];
+      const info = af.metadata.assetInfos.find((a) => a.pathId === item.pathId);
+      const tpl = info ? getTemplateForAsset(af, info, tpk) : null;
+      if (!info || !tpl) throw new Error("Shader TypeTree template unavailable.");
+      const tree = readAssetValueTree(af, info, tpl);
+      setShader(extractShaderInfo(tree));
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Failed to inspect Shader.");
+    }
+  }, [item, files, tpk]);
+
+  return (
+    <ModalFrame
+      title={`Shader Studio — ${shader?.name || item.name}`}
+      subtitle={
+        shader
+          ? `${shader.properties.length} properties · ${shader.subShaderCount} SubShader(s)`
+          : "Parsing ShaderLab definition…"
+      }
+      icon={<Sparkles className="h-4 w-4" />}
+      onClose={onClose}
+      maxWidth="max-w-4xl"
+    >
+      {err && <p className="text-xs text-amber-400">{err}</p>}
+      {shader && (
+        <div className="space-y-4">
+          <pre className="font-mono-apple max-h-[380px] overflow-auto rounded-xl border border-[var(--line)] bg-[var(--bg-elevated)] p-4 text-[11px] leading-relaxed text-[var(--fg)]">
+            {shader.scriptText}
+          </pre>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="btn-surface rounded-xl px-4 py-2 text-xs">
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadBlob(
+                  new Blob([shader.scriptText], { type: "text/plain" }),
+                  `${sanitizeFilename(shader.name)}-${item.pathIdStr}.shader`
+                )
+              }
+              className="btn-primary flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export .shader
+            </button>
+          </div>
+        </div>
+      )}
     </ModalFrame>
   );
 }

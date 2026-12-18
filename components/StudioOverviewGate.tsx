@@ -62,29 +62,29 @@ const MODULES: FeatureModule[] = [
   },
   {
     id: "texture",
-    title: "Texture2D & Livery Swizzle Codec",
-    badge: "PNG / RGBA32",
+    title: "Texture2D, Sprite & Livery Codec",
+    badge: "BC1-BC5 / PNG",
     summary:
-      "Preview, extract, and replace Texture2D & Sprite assets for bus liveries, UI atlases, and decals with instant RGBA rebuilds.",
+      "Preview, slice, extract, and replace Texture2D & Sprite assets for bus liveries and UI atlases with instant RGBA rebuilds.",
     capabilities: [
-      "Supports RGBA32, RGB24, BGRA32, Alpha8, and compressed previews",
+      "Supports RGBA32, DXT1/DXT5, BC4/BC5, ETC2, R16/Half/Float",
+      "Automatic Sprite sheet cropping, rotation handling & PNG export",
       "Direct PNG/WebP upload replacement with vertical flip control",
-      "Alpha transparency checkerboard & zoom inspection",
     ],
-    actionLabel: "Launch Texture Plugin",
+    actionLabel: "Launch Texture / Sprite Plugin",
   },
   {
     id: "audio",
-    title: "AudioClip & Font Asset Extractor",
-    badge: "WAV / TTF / OTF",
+    title: "3D Mesh (.obj), Material, Audio & Font",
+    badge: "3D / Shader / WAV",
     summary:
-      "Audit embedded sound effects, engine loops, TextAssets, shaders, and TrueType/OpenType typography packaged inside bundles.",
+      "Preview Unity 3D Mesh geometry in Three.js, inspect Materials & ShaderLab code, play AudioClips, and extract TTF/OTF fonts.",
     capabilities: [
-      "Playable in-browser WAV waveform preview & export",
-      "Font glyph sheet preview and binary TTF/OTF download",
-      "TextAsset UTF-8 viewer & inline script patcher",
+      "Interactive 3D Mesh viewer with wireframe mode & Wavefront .obj export",
+      "Material color/texture slot inspector & .shader code exporter",
+      "Playable WAV audio & TTF/OTF glyph previews",
     ],
-    actionLabel: "Open Audio / Font Plugin",
+    actionLabel: "Open 3D / Audio / Shader Plugin",
   },
   {
     id: "dump",
