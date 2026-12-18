@@ -874,12 +874,23 @@ export function getFastAssetDisplayName(
     r.seek(start);
 
     if (typeName === "GameObject") {
-      const compCount = r.readInt32();
-      const compSize = version > 0x10 ? 0x0c : 0x10;
-      r.skip(compCount * compSize);
-      r.skip(4); // m_Layer
-      const goName = r.readCountStringInt32(true);
-      if (goName) assetName = goName;
+      const tpl = getTemplateForAsset(af, info, tpk);
+      if (tpl) {
+        const goTree = readAssetValueTree(af, info, tpl, tpk);
+        const goName = String(getChildField(goTree, "m_Name")?.value ?? "");
+        if (goName) assetName = goName;
+      } else {
+        const compCount = r.readInt32();
+        const compSize = version > 0x10 ? 0x0c : 0x10;
+        r.skip(compCount * compSize);
+        r.skip(4); // m_Layer
+        const len = r.readInt32();
+        const endLimit = start + info.byteSize;
+        if (len > 0 && len < 512 && r.pos + len <= endLimit) {
+          const goName = r.readFixedString(len);
+          if (goName) assetName = goName;
+        }
+      }
     } else if (typeName === "MonoBehaviour") {
       r.skip(0x1c);
       const mbName = r.readCountStringInt32(true);
