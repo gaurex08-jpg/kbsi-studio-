@@ -279,3 +279,25 @@ export async function downloadZip(
   const blob = await zip.generateAsync({ type: "blob" });
   downloadBlob(blob, zipFilename);
 }
+
+/** Save to disk: native "Save As" dialog when supported (Chromium), otherwise a normal download. */
+export async function saveBytesAs(bytes: Uint8Array, filename: string): Promise<"picker" | "download" | "cancelled"> {
+  const w = window as unknown as {
+    showSaveFilePicker?: (o: unknown) => Promise<{ createWritable: () => Promise<{ write: (d: BlobPart) => Promise<void>; close: () => Promise<void> }> }>;
+  };
+  if (typeof w.showSaveFilePicker === "function") {
+    try {
+      const handle = await w.showSaveFilePicker({ suggestedName: filename });
+      const ws = await handle.createWritable();
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      await ws.write(copy);
+      await ws.close();
+      return "picker";
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError") return "cancelled";
+    }
+  }
+  downloadBytes(bytes, filename);
+  return "download";
+}

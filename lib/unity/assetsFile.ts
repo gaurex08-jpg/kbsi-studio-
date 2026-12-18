@@ -319,14 +319,18 @@ export function parseAssetsFile(
     if (version < 16) {
       classId = r.readUInt16();
       if (typeIdOrIndex < 0) classId = typeIdOrIndex;
-      if (version === 15) {
-        stripped = r.readUInt8();
+      if (version < 11) r.readUInt16(); // isDestroyed
+      if (version >= 11) {
+        const sti = r.readInt16();
+        scriptTypeIndex = sti < 0 ? 0xffff : sti;
       }
+      if (version === 15) stripped = r.readUInt8();
     } else {
       const tt = typeTreeTypes[typeIdOrIndex];
       classId = tt ? tt.typeId : typeIdOrIndex;
       scriptTypeIndex = tt ? tt.scriptTypeIndex : 0xffff;
       if (tt && tt.isStrippedType) stripped = 1;
+      if (version === 16) stripped = r.readUInt8();
     }
 
     assetInfos.push({

@@ -75,6 +75,7 @@ import {
   buildAssetRows,
   downloadBytes,
   downloadZip,
+  saveBytesAs,
   formatBytes,
   sanitizeFilename,
   wildcardMatch,
@@ -636,17 +637,35 @@ export function KbsiStudioWorkbench({
     };
   };
 
-  const saveModifiedAssetsFiles = () => {
-    if (bundle) {
-      const bytes = buildUnityBundle(bundle, bundle.compressionType);
-      downloadBytes(bytes, bundle.fileName);
-      notify(`Saved bundle "${bundle.fileName}"`);
-      return;
+  const isDirty =
+    (bundle?.entries.some((e) => e.isModified || e.isNew) ?? false) ||
+    (bundle?.removedOriginalNames.length ?? 0) > 0 ||
+    Array.from(replacersByFile.values()).some((m) => m.size > 0);
+
+  const saveModifiedAssetsFiles = async () => {
+    try {
+      if (bundle) {
+        setBusyMsg("Building bundle…");
+        await new Promise((r) => setTimeout(r, 30));
+        const bytes = buildUnityBundle(bundle, bundle.compressionType);
+        // sanity check: the bundle we write must re-open cleanly
+        parseUnityBundle(bytes, bundle.fileName);
+        const r = await saveBytesAs(bytes, bundle.fileName);
+        if (r !== "cancelled") {
+          notify(`Saved bundle "${bundle.fileName}" (${(bytes.byteLength / 1048576).toFixed(2)} MB)`);
+        }
+        return;
+      }
+      for (const af of assetsFiles) {
+        const r = await saveBytesAs(af.bytes, af.name);
+        if (r === "cancelled") return;
+      }
+      notify(`Saved ${assetsFiles.length} AssetsFile(s)`);
+    } catch (e: unknown) {
+      notify(e instanceof Error ? `Save failed: ${e.message}` : "Save failed", "err");
+    } finally {
+      setBusyMsg("");
     }
-    for (const af of assetsFiles) {
-      downloadBytes(af.bytes, af.name);
-    }
-    notify(`Downloaded ${assetsFiles.length} modified AssetsFile(s)`);
   };
 
   // Search helper
@@ -676,6 +695,11 @@ export function KbsiStudioWorkbench({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (modal) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (bundle || assetsFiles.length > 0) void saveModifiedAssetsFiles();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         if (assetsFiles.length > 0) {
           e.preventDefault();
@@ -714,7 +738,8 @@ export function KbsiStudioWorkbench({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [modal, assetsFiles.length, lastSearch, runSearch]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modal, assetsFiles, bundle, replacersByFile, lastSearch, runSearch]);
 
   // Raw & Dump I/O
   const handleExportRaw = async () => {
@@ -980,11 +1005,13 @@ export function KbsiStudioWorkbench({
               <>
                 <button
                   type="button"
-                  onClick={saveModifiedAssetsFiles}
-                  className="btn-surface flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs"
+                  onClick={() => void saveModifiedAssetsFiles()}
+                  title="Save modified file (Ctrl+S)"
+                  className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-black shadow-lg shadow-emerald-500/30 transition hover:bg-emerald-400 active:scale-95"
                 >
-                  <Save className="h-3.5 w-3.5 text-emerald-500" />
+                  <Save className="h-3.5 w-3.5" />
                   <span>{bundle ? "Save Bundle" : "Save .assets"}</span>
+                  {isDirty && <span className="h-2 w-2 animate-pulse rounded-full bg-black/70" title="Unsaved changes" />}
                 </button>
 
                 {bundle && (

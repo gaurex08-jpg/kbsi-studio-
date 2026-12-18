@@ -26,6 +26,7 @@ import {
 import { BundleEntry } from "@/lib/unity/bundle";
 import { TEXTURE_FORMATS } from "@/lib/unity/classIds";
 import { TpkDatabase } from "@/lib/unity/tpk";
+import { encodePng, decodeImageFile } from "@/lib/unity/png";
 import {
   buildModifiedTextureBytes,
   decodeTextureToRGBA,
@@ -236,19 +237,8 @@ export function TexturePluginModal({
   const handleUploadImage = async (file: File) => {
     setErr("");
     try {
-      const bmp = await createImageBitmap(file);
-      const off = document.createElement("canvas");
-      off.width = bmp.width;
-      off.height = bmp.height;
-      const ctx = off.getContext("2d")!;
-      ctx.drawImage(bmp, 0, 0);
-      const data = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
-      setReplacementImg({
-        rgba: new Uint8Array(data.buffer.slice(0)),
-        width: bmp.width,
-        height: bmp.height,
-        fileName: file.name,
-      });
+      const img = await decodeImageFile(file);
+      setReplacementImg({ ...img, fileName: file.name });
     } catch {
       setErr("Could not decode uploaded image file.");
     }
@@ -266,17 +256,7 @@ export function TexturePluginModal({
     if (ext === "tga") {
       downloadBytes(encodeTga32(pixels, w, h), `${baseName}.tga`);
     } else {
-      const c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      c.getContext("2d")!.putImageData(
-        new ImageData(new Uint8ClampedArray(pixels), w, h),
-        0,
-        0
-      );
-      c.toBlob((blob) => {
-        if (blob) downloadBlob(blob, `${baseName}.png`);
-      }, "image/png");
+      downloadBytes(await encodePng(pixels, w, h), `${baseName}.png`);
     }
   };
 
@@ -358,23 +338,7 @@ export function TexturePluginModal({
         if (batchFormat === "tga") {
           zipItems.push({ path: fname, data: encodeTga32(decoded, info.width, info.height) });
         } else {
-          const c = document.createElement("canvas");
-          c.width = info.width;
-          c.height = info.height;
-          c.getContext("2d")!.putImageData(
-            new ImageData(new Uint8ClampedArray(decoded), info.width, info.height),
-            0,
-            0
-          );
-          const blob = await new Promise<Blob | null>((res) =>
-            c.toBlob(res, "image/png")
-          );
-          if (blob) {
-            zipItems.push({
-              path: fname,
-              data: new Uint8Array(await blob.arrayBuffer()),
-            });
-          }
+          zipItems.push({ path: fname, data: await encodePng(decoded, info.width, info.height) });
         }
       } catch {
         skipped++;
@@ -1226,11 +1190,12 @@ export function SpritePluginModal({
     ctx.putImageData(img, 0, 0);
   }, [sprite]);
 
-  const exportPng = () => {
-    if (!canvasRef.current || !sprite) return;
-    canvasRef.current.toBlob((blob) => {
-      if (blob) downloadBlob(blob, `${sanitizeFilename(sprite.name)}-${item.pathIdStr}.png`);
-    }, "image/png");
+  const exportPng = async () => {
+    if (!sprite) return;
+    downloadBytes(
+      await encodePng(sprite.rgba, sprite.width, sprite.height),
+      `${sanitizeFilename(sprite.name)}-${item.pathIdStr}.png`
+    );
   };
 
   return (
