@@ -328,9 +328,15 @@ export class TpkDatabase {
     const n = this.nodes[nodeIdx];
     const typeName = this.strings[n.typeNameIdx] ?? "";
     const fieldName = this.strings[n.nameIdx] ?? "";
-    const isArray = (n.typeFlags & 1) !== 0;
-    const isAligned = (n.metaFlag & 0x4000) !== 0;
+    const isTypeless = typeName === "TypelessData";
+    const isArray = (n.typeFlags & 1) !== 0 || isTypeless;
+    const isAligned = (n.metaFlag & 0x4000) !== 0 || isTypeless;
     const children = n.subNodes.map((s) => this.buildTemplate(s));
+    if (isTypeless && children[1]) {
+      children[1].isArray = false;
+      children[1].typeName = "UInt8";
+      children[1].valueType = AssetValueType.UInt8;
+    }
     const valueType = resolveValueType(typeName, isArray, children);
 
     return {

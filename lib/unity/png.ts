@@ -16,8 +16,7 @@ function crc32(buf: Uint8Array): number {
 }
 
 function adler32(buf: Uint8Array): number {
-  let a = 1,
-    b = 0;
+  let a = 1, b = 0;
   for (let i = 0; i < buf.length; i++) {
     a = (a + buf[i]) % 65521;
     b = (b + a) % 65521;
@@ -70,8 +69,7 @@ export async function encodePng(rgba: Uint8Array, w: number, h: number): Promise
   const dv = new DataView(ihdr.buffer);
   dv.setUint32(0, w);
   dv.setUint32(4, h);
-  ihdr[8] = 8;
-  ihdr[9] = 6; // 8-bit RGBA
+  ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
   const parts = [
     Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10),
     chunk("IHDR", ihdr),
@@ -80,10 +78,7 @@ export async function encodePng(rgba: Uint8Array, w: number, h: number): Promise
   ];
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
-  }
+  for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
 
@@ -91,8 +86,7 @@ export async function encodePng(rgba: Uint8Array, w: number, h: number): Promise
 export async function decodeImageFile(file: Blob): Promise<{ rgba: Uint8Array; width: number; height: number }> {
   const bmp = await createImageBitmap(file, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
   const c = document.createElement("canvas");
-  c.width = bmp.width;
-  c.height = bmp.height;
+  c.width = bmp.width; c.height = bmp.height;
   const ctx = c.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(bmp, 0, 0);
   const d = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
