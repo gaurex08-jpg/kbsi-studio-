@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ProjectsPage() {
   const { user, settings } = await getAuthContext();
-  if (!user) {
+  if (!user || user.isBanned) {
     redirect("/login?next=/projects");
   }
 

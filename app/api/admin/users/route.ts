@@ -13,6 +13,20 @@ async function requireAdmin() {
   return user;
 }
 
+async function findAuthUserIdByEmail(
+  admin: ReturnType<typeof createAdminClient>,
+  email: string
+): Promise<string | null> {
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 500 });
+    if (error || !data.users.length) break;
+    const hit = data.users.find((u) => u.email?.toLowerCase() === email);
+    if (hit) return hit.id;
+    if (data.users.length < 500) break;
+  }
+  return null;
+}
+
 export async function POST(request: Request) {
   const actor = await requireAdmin();
   if (!actor) {
@@ -30,36 +44,49 @@ export async function POST(request: Request) {
     if (!email || !email.includes("@")) {
       return NextResponse.json({ error: "Valid email address is required." }, { status: 400 });
     }
-    if (password.length < 6) {
-      return NextResponse.json(
-        { error: "Password must be at least 6 characters." },
-        { status: 400 }
-      );
-    }
 
     const admin = createAdminClient();
-    const { data, error } = await admin.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: { full_name: fullName || undefined },
-    });
+    let userId = await findAuthUserIdByEmail(admin, email);
+    let linkedExistingAuth = false;
 
-    if (error || !data.user) {
-      return NextResponse.json(
-        { error: error?.message ?? "Failed to create user account." },
-        { status: 400 }
-      );
+    if (userId) {
+      // Preserve shared Supabase Auth password so other apps (e.g. KBSI ULTRA) are unaffected.
+      linkedExistingAuth = true;
+    } else {
+      if (password.length < 6) {
+        return NextResponse.json(
+          { error: "Password must be at least 6 characters for new accounts." },
+          { status: 400 }
+        );
+      }
+      const { data, error } = await admin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { full_name: fullName || undefined },
+      });
+      if (error || !data.user) {
+        return NextResponse.json(
+          { error: error?.message ?? "Failed to create user account." },
+          { status: 400 }
+        );
+      }
+      userId = data.user.id;
     }
 
     const { data: profile, error: profErr } = await admin
       .from("profiles")
-      .update({
-        role,
-        plan,
-        full_name: fullName || null,
-      })
-      .eq("id", data.user.id)
+      .upsert(
+        {
+          id: userId,
+          email,
+          role,
+          plan,
+          full_name: fullName || null,
+          is_banned: false,
+        },
+        { onConflict: "id" }
+      )
       .select("id, email, full_name, role, plan, is_banned, created_at")
       .single();
 
@@ -70,11 +97,11 @@ export async function POST(request: Request) {
     await admin.from("activity_logs").insert({
       user_id: actor.id,
       actor_email: actor.email,
-      action: "admin_provision_user",
+      action: linkedExistingAuth ? "admin_link_existing_user" : "admin_provision_user",
       target: `${email} (${role} / ${plan})`,
     });
 
-    return NextResponse.json({ profile });
+    return NextResponse.json({ profile, linkedExistingAuth });
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to create user" },
@@ -109,19 +136,35 @@ export async function DELETE(request: Request) {
       .eq("id", targetId)
       .maybeSingle();
 
-    const { error } = await admin.auth.admin.deleteUser(targetId);
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+    const { error: delProfErr } = await admin
+      .from("profiles")
+      .delete()
+      .eq("id", targetId);
+    if (delProfErr) {
+      return NextResponse.json({ error: delProfErr.message }, { status: 400 });
+    }
+
+    // Only delete from shared auth.users if the user is not active in KBSI ULTRA.
+    const { data: ultraProfile } = await admin
+      .from("ultra_profiles")
+      .select("id")
+      .eq("id", targetId)
+      .maybeSingle();
+
+    let authDeleted = false;
+    if (!ultraProfile) {
+      const { error } = await admin.auth.admin.deleteUser(targetId);
+      if (!error) authDeleted = true;
     }
 
     await admin.from("activity_logs").insert({
       user_id: actor.id,
       actor_email: actor.email,
       action: "admin_delete_user",
-      target: targetProfile?.email ?? targetId,
+      target: `${targetProfile?.email ?? targetId} (${authDeleted ? "auth+max" : "max-only"})`,
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, authDeleted });
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to delete user" },

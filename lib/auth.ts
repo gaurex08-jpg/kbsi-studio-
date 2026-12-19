@@ -56,17 +56,8 @@ export async function getAuthContext(): Promise<{
     .maybeSingle();
 
   if (!profile) {
-    return {
-      user: {
-        id: claims.sub,
-        email: String(claims.email ?? ""),
-        fullName: "",
-        role: "user",
-        plan: "Max",
-        isBanned: false,
-      },
-      settings,
-    };
+    // Reject users who exist in shared Supabase Auth (e.g. KBSI ULTRA) without a KBSI STUDIO MAX profile
+    return { user: null, settings };
   }
 
   return {

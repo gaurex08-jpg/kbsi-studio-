@@ -121,6 +121,7 @@ export function AdminPortalClient({
     password: string;
     role: string;
     plan: string;
+    linkedExistingAuth?: boolean;
   } | null>(null);
   const [copiedCreds, setCopiedCreds] = useState(false);
 
@@ -151,13 +152,17 @@ export function AdminPortalClient({
         return;
       }
       if (data.profile) {
-        setProfiles((prev) => [data.profile, ...prev]);
+        setProfiles((prev) => [
+          data.profile,
+          ...prev.filter((p) => p.id !== data.profile.id),
+        ]);
       }
       setIssuedCreds({
         email: newUserEmail.trim(),
         password: newUserPassword,
         role: newUserRole,
         plan: newUserPlan,
+        linkedExistingAuth: Boolean(data.linkedExistingAuth),
       });
       setCopiedCreds(false);
       setNewUserEmail("");
@@ -519,11 +524,18 @@ export function AdminPortalClient({
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
                 <div className="space-y-0.5 text-[11px]">
                   <div className="font-semibold text-emerald-400">
-                    Account Ready — Share these credentials with the user:
+                    {issuedCreds.linkedExistingAuth
+                      ? "Existing Shared Auth Linked — User keeps their current Supabase password:"
+                      : "Account Ready — Share these credentials with the user:"}
                   </div>
                   <div className="font-mono-apple text-[var(--fg)]">
-                    Email: <strong>{issuedCreds.email}</strong> · Password:{" "}
-                    <strong>{issuedCreds.password}</strong> ({issuedCreds.role} / {issuedCreds.plan})
+                    Email: <strong>{issuedCreds.email}</strong>
+                    {!issuedCreds.linkedExistingAuth && (
+                      <>
+                        {" "}· Password: <strong>{issuedCreds.password}</strong>
+                      </>
+                    )}{" "}
+                    ({issuedCreds.role} / {issuedCreds.plan})
                   </div>
                 </div>
                 <button

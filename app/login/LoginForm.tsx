@@ -69,6 +69,23 @@ export function LoginForm({
       if (error) throw error;
 
       if (data.user) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("role, is_banned")
+          .eq("id", data.user.id)
+          .maybeSingle();
+
+        if (!prof) {
+          await supabase.auth.signOut();
+          throw new Error(
+            "This Supabase account is not enrolled in KBSI STUDIO MAX. Ask your MAX administrator to grant access."
+          );
+        }
+        if (prof.is_banned) {
+          await supabase.auth.signOut();
+          throw new Error("Your KBSI STUDIO MAX account is suspended.");
+        }
+
         await supabase.from("activity_logs").insert({
           user_id: data.user.id,
           actor_email: data.user.email ?? email.trim(),
@@ -76,13 +93,7 @@ export function LoginForm({
           target: "login_portal",
         });
 
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", data.user.id)
-          .maybeSingle();
-
-        if (prof?.role === "admin" && nextPath === "/") {
+        if (prof.role === "admin" && nextPath === "/") {
           router.push("/admin");
         } else {
           router.push(nextPath);

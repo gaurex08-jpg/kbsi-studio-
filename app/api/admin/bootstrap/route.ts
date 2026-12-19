@@ -52,10 +52,15 @@ export async function POST(request: Request) {
       );
     }
 
-    await admin
+    const { error: profErr } = await admin
       .from("profiles")
-      .update({ role: "admin", plan: "Max", full_name: fullName })
-      .eq("id", data.user.id);
+      .upsert(
+        { id: data.user.id, email, role: "admin", plan: "Max", full_name: fullName },
+        { onConflict: "id" }
+      );
+    if (profErr) {
+      return NextResponse.json({ error: profErr.message }, { status: 500 });
+    }
 
     await admin.from("activity_logs").insert({
       user_id: data.user.id,
